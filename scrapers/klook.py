@@ -33,6 +33,7 @@ class KlookScraper(BaseScraper):
         resp = await self._safe_get(client, api_url, headers={
             "Accept": "application/json",
             "X-Requested-With": "XMLHttpRequest",
+            "Referer": "https://www.klook.com/",
         })
 
         if resp and resp.headers.get("content-type", "").startswith("application/json"):
@@ -46,7 +47,7 @@ class KlookScraper(BaseScraper):
 
         # Fallback: parse HTML
         html_url = self.SEARCH_URL.format(keyword=keyword.replace(" ", "+"))
-        resp = await self._safe_get(client, html_url)
+        resp = await self._safe_get(client, html_url, headers={"Referer": "https://www.klook.com/"})
         if resp:
             items = self._parse_html(resp.text, keyword)
 

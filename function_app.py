@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 @app.timer_trigger(
     schedule="0 0 */3 * *",       # Mỗi 3 ngày lúc 00:00 UTC
     arg_name="timer",
-    run_on_startup=False,
+    run_on_startup=True,
     use_monitor=True,
 )
 def market_intelligence_timer(timer: func.TimerRequest) -> None:

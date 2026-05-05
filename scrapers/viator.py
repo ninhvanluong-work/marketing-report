@@ -27,7 +27,7 @@ class ViatorScraper(BaseScraper):
     ) -> list[TourItem]:
         slug = keyword.replace(" ", "-")
         url = self.SEARCH_URL.format(keyword=slug)
-        resp = await self._safe_get(client, url)
+        resp = await self._safe_get(client, url, headers={"Referer": "https://www.viator.com/"})
         if not resp:
             return []
 

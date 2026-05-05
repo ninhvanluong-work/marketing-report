@@ -25,7 +25,7 @@ class GetYourGuideScraper(BaseScraper):
         self, client: httpx.AsyncClient, keyword: str
     ) -> list[TourItem]:
         url = self.SEARCH_URL.format(keyword=keyword.replace(" ", "+"))
-        resp = await self._safe_get(client, url)
+        resp = await self._safe_get(client, url, headers={"Referer": "https://www.getyourguide.com/"})
         if not resp:
             return []
 

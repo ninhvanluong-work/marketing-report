@@ -2,6 +2,7 @@
 
 import logging
 import asyncio
+import random
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -11,15 +12,26 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
-# Headers giả lập trình duyệt thật để tránh bị block
 DEFAULT_HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
         "AppleWebKit/537.36 (KHTML, like Gecko) "
         "Chrome/124.0.0.0 Safari/537.36"
     ),
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
     "Accept-Language": "en-US,en;q=0.9,vi;q=0.8",
-    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Encoding": "gzip, deflate, br",
+    "Connection": "keep-alive",
+    "Upgrade-Insecure-Requests": "1",
+    "Sec-Fetch-Dest": "document",
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-Site": "none",
+    "Sec-Fetch-User": "?1",
+    "Sec-CH-UA": '"Chromium";v="124", "Google Chrome";v="124", "Not-A.Brand";v="99"',
+    "Sec-CH-UA-Mobile": "?0",
+    "Sec-CH-UA-Platform": '"Windows"',
+    "DNT": "1",
+    "Cache-Control": "max-age=0",
 }
 
 
@@ -79,8 +91,8 @@ class BaseScraper(ABC):
                     items = await self._scrape_keyword(client, keyword)
                     all_items.extend(items)
                     logger.debug(f"[{self.SOURCE_NAME}] '{keyword}': {len(items)} items")
-                    # Tránh rate-limit
-                    await asyncio.sleep(1.5)
+                    # Delay ngẫu nhiên để giống người dùng thật
+                    await asyncio.sleep(random.uniform(2.0, 5.0))
                 except Exception as exc:
                     logger.warning(f"[{self.SOURCE_NAME}] '{keyword}' failed: {exc}")
 
@@ -96,14 +108,27 @@ class BaseScraper(ABC):
         ...
 
     async def _safe_get(
-        self, client: httpx.AsyncClient, url: str, **kwargs
+        self, client: httpx.AsyncClient, url: str, retries: int = 3, **kwargs
     ) -> httpx.Response | None:
-        try:
-            resp = await client.get(url, **kwargs)
-            resp.raise_for_status()
-            return resp
-        except httpx.HTTPStatusError as e:
-            logger.warning(f"[{self.SOURCE_NAME}] HTTP {e.response.status_code}: {url}")
-        except httpx.RequestError as e:
-            logger.warning(f"[{self.SOURCE_NAME}] Request error: {e}")
+        for attempt in range(1, retries + 1):
+            try:
+                # Delay nhỏ trước mỗi request để không bị rate-limit
+                await asyncio.sleep(random.uniform(0.5, 1.5))
+                resp = await client.get(url, **kwargs)
+                if resp.status_code == 403:
+                    logger.warning(f"[{self.SOURCE_NAME}] 403 Forbidden (attempt {attempt}/{retries}): {url}")
+                    if attempt < retries:
+                        await asyncio.sleep(random.uniform(3.0, 7.0))
+                        continue
+                    return None
+                resp.raise_for_status()
+                return resp
+            except httpx.HTTPStatusError as e:
+                logger.warning(f"[{self.SOURCE_NAME}] HTTP {e.response.status_code}: {url}")
+                if attempt < retries:
+                    await asyncio.sleep(random.uniform(3.0, 7.0))
+            except httpx.RequestError as e:
+                logger.warning(f"[{self.SOURCE_NAME}] Request error: {e}")
+                if attempt < retries:
+                    await asyncio.sleep(random.uniform(2.0, 4.0))
         return None
