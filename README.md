@@ -1,12 +1,12 @@
-# 🌏 Market Intelligence Bot
+# Market Intelligence Bot
 
-Thu thập dữ liệu định kỳ từ **Klook**, **GetYourGuide**, **Viator** → phân tích bằng **Claude AI** → gửi báo cáo qua **Gmail**.
+Thu thập dữ liệu định kỳ từ **Klook**, **GetYourGuide**, **Viator** → phân tích bằng **Claude AI** hoặc **Gemini AI** → gửi báo cáo qua **Gmail**.
 
 Thiết kế cho **Azure Functions** (Python), chạy mỗi **3 ngày** tự động.
 
 ---
 
-## 📁 Cấu trúc project
+## Cấu trúc project
 
 ```
 market_intelligence/
@@ -22,7 +22,8 @@ market_intelligence/
 │   └── viator.py            # Viator scraper
 │
 ├── analyzer/
-│   └── claude_analyzer.py   # Gọi Claude API, phân tích dữ liệu
+│   ├── claude_analyzer.py   # Gọi Claude API, phân tích dữ liệu
+│   └── gemini_analyzer.py   # Gọi Gemini API, phân tích dữ liệu
 │
 ├── reporter/
 │   ├── report_builder.py    # Tạo Markdown report
@@ -35,7 +36,7 @@ market_intelligence/
 
 ---
 
-## ⚙️ Setup local
+## Setup local
 
 ### 1. Cài dependencies
 
@@ -43,23 +44,62 @@ market_intelligence/
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-pip install azure-functions-core-tools  # Azure Functions CLI
 ```
 
 ### 2. Cấu hình biến môi trường
 
-Sao chép và điền vào `local.settings.json`:
+Tạo file `local.settings.json` và điền các giá trị:
 
-| Biến | Mô tả |
-|------|-------|
-| `ANTHROPIC_API_KEY` | API key từ console.anthropic.com |
-| `SMTP_USER` | Gmail account dùng để gửi (vd: bot@gmail.com) |
-| `SMTP_PASSWORD` | **Gmail App Password** (16 ký tự, không phải mật khẩu thường) |
-| `REPORT_RECIPIENTS` | Danh sách email nhận, phân cách bằng dấu phẩy |
-| `SEARCH_KEYWORDS` | Từ khoá tìm kiếm, phân cách bằng dấu phẩy |
+```json
+{
+  "IsEncrypted": false,
+  "Values": {
+    "AzureWebJobsStorage": "UseDevelopmentStorage=true",
+    "FUNCTIONS_WORKER_RUNTIME": "python",
 
-> **Tạo Gmail App Password:**  
-> Google Account → Security → 2-Step Verification → App passwords  
+    "AI_PROVIDER": "claude",
+    "ANTHROPIC_API_KEY": "sk-ant-...",
+    "CLAUDE_MODEL": "claude-sonnet-4-20250514",
+    "GEMINI_API_KEY": "",
+    "GEMINI_MODEL": "gemini-2.0-flash",
+
+    "SMTP_USER": "bot@gmail.com",
+    "SMTP_PASSWORD": "xxxx xxxx xxxx xxxx",
+    "SMTP_HOST": "smtp.gmail.com",
+    "SMTP_PORT": "587",
+
+    "REPORT_RECIPIENTS": "a@gmail.com,b@gmail.com",
+    "SEARCH_KEYWORDS": "Vietnam tour,Hanoi tour,Ha Long Bay,Hoi An tour",
+    "MAX_ITEMS_PER_SOURCE": "20",
+    "REQUEST_TIMEOUT": "30",
+    "REPORT_LANGUAGE": "Vietnamese",
+    "SCRAPERAPI_KEY": ""
+  }
+}
+```
+
+#### Mô tả biến môi trường
+
+| Biến | Bắt buộc | Mặc định | Mô tả |
+|------|----------|----------|-------|
+| `AI_PROVIDER` | | `claude` | Chọn AI: `claude` hoặc `gemini` |
+| `ANTHROPIC_API_KEY` | Khi dùng Claude | | API key từ console.anthropic.com |
+| `CLAUDE_MODEL` | | `claude-sonnet-4-20250514` | Model Claude sử dụng |
+| `GEMINI_API_KEY` | Khi dùng Gemini | | API key từ Google AI Studio |
+| `GEMINI_MODEL` | | `gemini-2.0-flash` | Model Gemini sử dụng |
+| `SMTP_USER` | Có | | Gmail account gửi (vd: bot@gmail.com) |
+| `SMTP_PASSWORD` | Có | | Gmail App Password (16 ký tự) |
+| `SMTP_HOST` | | `smtp.gmail.com` | SMTP server |
+| `SMTP_PORT` | | `587` | SMTP port |
+| `REPORT_RECIPIENTS` | Có | | Email nhận, phân cách bằng dấu phẩy |
+| `SEARCH_KEYWORDS` | | `Vietnam tour,...` | Từ khoá tìm kiếm, phân cách bằng dấu phẩy |
+| `MAX_ITEMS_PER_SOURCE` | | `20` | Số tour tối đa mỗi nguồn |
+| `REQUEST_TIMEOUT` | | `30` | Timeout HTTP request (giây) |
+| `REPORT_LANGUAGE` | | `Vietnamese` | Ngôn ngữ báo cáo |
+| `SCRAPERAPI_KEY` | | | API key ScraperAPI (nếu dùng proxy) |
+
+> **Tạo Gmail App Password:**
+> Google Account → Security → 2-Step Verification → App passwords
 > → Chọn "Mail" + "Windows Computer" → Copy 16 ký tự
 
 ### 3. Chạy local
@@ -78,24 +118,20 @@ curl -X POST http://localhost:7071/admin/functions/market_intelligence_timer \
 
 ---
 
-## 🚀 Deploy lên Azure
+## Deploy lên Azure
 
 ### Tạo resources
 
 ```bash
-# Login Azure
 az login
 
-# Tạo Resource Group
 az group create --name rg-market-intelligence --location southeastasia
 
-# Tạo Storage Account (bắt buộc cho Azure Functions)
 az storage account create \
   --name stmarketintel \
   --resource-group rg-market-intelligence \
   --sku Standard_LRS
 
-# Tạo Function App (Python 3.11)
 az functionapp create \
   --resource-group rg-market-intelligence \
   --consumption-plan-location southeastasia \
@@ -114,12 +150,21 @@ APP="func-market-intelligence"
 RG="rg-market-intelligence"
 
 az functionapp config appsettings set --name $APP --resource-group $RG --settings \
+  AI_PROVIDER="claude" \
   ANTHROPIC_API_KEY="sk-ant-..." \
+  CLAUDE_MODEL="claude-sonnet-4-20250514" \
+  GEMINI_API_KEY="" \
+  GEMINI_MODEL="gemini-2.0-flash" \
   SMTP_USER="bot@gmail.com" \
   SMTP_PASSWORD="xxxx xxxx xxxx xxxx" \
+  SMTP_HOST="smtp.gmail.com" \
+  SMTP_PORT="587" \
   REPORT_RECIPIENTS="a@gmail.com,b@gmail.com" \
-  SEARCH_KEYWORDS="Vietnam tour,Hanoi tour,Ha Long Bay" \
-  MAX_ITEMS_PER_SOURCE="20"
+  SEARCH_KEYWORDS="Vietnam tour,Hanoi tour,Ha Long Bay,Hoi An tour" \
+  MAX_ITEMS_PER_SOURCE="20" \
+  REQUEST_TIMEOUT="30" \
+  REPORT_LANGUAGE="Vietnamese" \
+  SCRAPERAPI_KEY=""
 ```
 
 > **Bảo mật hơn:** Dùng [Azure Key Vault references](https://learn.microsoft.com/azure/app-service/app-service-key-vault-references) thay vì set trực tiếp.
@@ -132,7 +177,7 @@ func azure functionapp publish func-market-intelligence
 
 ---
 
-## 📅 Schedule
+## Schedule
 
 Cron expression trong `function_app.py`:
 ```
@@ -145,10 +190,10 @@ Thay đổi theo nhu cầu:
 
 ---
 
-## 📧 Báo cáo mẫu
+## Báo cáo mẫu
 
 Email gửi đến recipients gồm:
-- **Subject:** `📊 Báo Cáo Thị Trường Tour — DD/MM/YYYY`
+- **Subject:** `Báo Cáo Thị Trường Tour — DD/MM/YYYY`
 - **Body HTML:** Báo cáo đầy đủ với bảng, heading, highlight
 - **Đính kèm:** `market_report_YYYYMMDD.md`
 
@@ -163,16 +208,17 @@ Nội dung báo cáo:
 
 ---
 
-## 🔧 Lưu ý kỹ thuật
+## Lưu ý kỹ thuật
 
 - **Rate limiting:** Scraper tự động delay 1.5s giữa các keyword để tránh bị block
 - **Resilience:** Mỗi scraper fail độc lập, không ảnh hưởng các nguồn khác
-- **Timeout:** Azure Function timeout = 10 phút (đủ cho full pipeline)
-- **Retry:** Tự retry 2 lần nếu Function crash (config trong host.json)
+- **Timeout:** Azure Function timeout = 10 phút (`functionTimeout: 00:10:00` trong `host.json`)
+- **Retry:** Tự retry 2 lần với delay 30 giây nếu Function crash (strategy `fixedDelay` trong `host.json`)
 - **Selectors:** Website có thể thay đổi HTML structure → cần cập nhật CSS selectors định kỳ
+- **ScraperAPI:** Set `SCRAPERAPI_KEY` để route request qua proxy nếu bị block
 
 ---
 
-## 📝 License
+## License
 
 MIT
